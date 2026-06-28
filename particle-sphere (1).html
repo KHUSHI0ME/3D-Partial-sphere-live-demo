@@ -1,0 +1,596 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Particle Sphere</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    background: #0a0a0f;
+    overflow: hidden;
+    font-family: Georgia, 'Times New Roman', serif;
+    color: #e8e4dc;
+    width: 100vw;
+    height: 100vh;
+  }
+
+  #webcam-bg {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    opacity: 0;
+    transition: opacity 0.6s ease;
+    transform: scaleX(-1);
+    z-index: 0;
+    pointer-events: none;
+  }
+
+  #webcam-bg.visible { opacity: 0.28; }
+
+  #canvas {
+    position: fixed;
+    inset: 0;
+    z-index: 1;
+  }
+
+  #ui {
+    position: fixed;
+    inset: 0;
+    z-index: 2;
+    pointer-events: none;
+  }
+
+  #title {
+    position: absolute;
+    top: 28px;
+    left: 32px;
+    font-size: 22px;
+    font-weight: 400;
+    letter-spacing: 0.02em;
+    color: #e8e4dc;
+    opacity: 0.9;
+    line-height: 1.2;
+  }
+
+  #title span {
+    display: block;
+    font-size: 11px;
+    font-family: 'Helvetica Neue', Arial, sans-serif;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: #6b6860;
+    margin-top: 4px;
+    font-style: normal;
+  }
+
+  #status {
+    position: absolute;
+    top: 28px;
+    right: 32px;
+    font-family: 'Helvetica Neue', Arial, sans-serif;
+    font-size: 11px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: #4a4840;
+    text-align: right;
+    line-height: 1.8;
+  }
+
+  #status .dot {
+    display: inline-block;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: #2a2a2a;
+    margin-right: 6px;
+    vertical-align: middle;
+    transition: background 0.3s;
+  }
+
+  #status .dot.active { background: #4a9eff; box-shadow: 0 0 6px #4a9eff88; }
+  #status .dot.warn { background: #ff8844; box-shadow: 0 0 6px #ff884488; }
+
+  #hint {
+    position: absolute;
+    bottom: 32px;
+    left: 50%;
+    transform: translateX(-50%);
+    font-family: 'Helvetica Neue', Arial, sans-serif;
+    font-size: 11px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: #3a3830;
+    text-align: center;
+    transition: opacity 0.4s;
+    white-space: nowrap;
+  }
+
+  #btn-webcam {
+    position: absolute;
+    bottom: 28px;
+    right: 32px;
+    pointer-events: all;
+    cursor: pointer;
+    background: transparent;
+    border: 0.5px solid #2a2820;
+    color: #5a5850;
+    font-family: 'Helvetica Neue', Arial, sans-serif;
+    font-size: 10px;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    padding: 8px 14px;
+    border-radius: 4px;
+    transition: border-color 0.2s, color 0.2s, background 0.2s;
+  }
+
+  #btn-webcam:hover {
+    border-color: #4a4840;
+    color: #a0988c;
+    background: rgba(255,255,255,0.03);
+  }
+
+  #btn-webcam.on {
+    border-color: #4a9eff55;
+    color: #4a9eff;
+  }
+
+  #charge-ring {
+    position: absolute;
+    bottom: 80px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 56px;
+    height: 56px;
+    opacity: 0;
+    transition: opacity 0.2s;
+    pointer-events: none;
+  }
+
+  #charge-ring.visible { opacity: 1; }
+
+  #finger-count {
+    position: absolute;
+    top: 50%;
+    left: 32px;
+    transform: translateY(-50%);
+    font-size: 42px;
+    font-weight: 300;
+    color: #1a1814;
+    transition: color 0.3s;
+    font-variant-numeric: tabular-nums;
+  }
+
+  #finger-count.active { color: #2a2820; }
+</style>
+</head>
+<body>
+
+<video id="webcam-bg" autoplay muted playsinline></video>
+<canvas id="canvas"></canvas>
+
+<div id="ui">
+  <div id="title">
+    Particle Sphere
+    <span>Hand-tracked · 3000 points</span>
+  </div>
+
+  <div id="status">
+    <div id="status-cam"><span class="dot" id="dot-cam"></span>Camera</div>
+    <div id="status-hands"><span class="dot" id="dot-hands"></span>Hands</div>
+  </div>
+
+  <div id="hint">Allow camera access to begin</div>
+
+  <div id="finger-count"></div>
+
+  <svg id="charge-ring" viewBox="0 0 56 56">
+    <circle cx="28" cy="28" r="24" fill="none" stroke="#1a1814" stroke-width="1"/>
+    <circle id="charge-arc" cx="28" cy="28" r="24" fill="none" stroke="#4a9eff"
+      stroke-width="2" stroke-linecap="round"
+      stroke-dasharray="150.8" stroke-dashoffset="150.8"
+      transform="rotate(-90 28 28)"
+      style="transition: stroke 0.1s"/>
+  </svg>
+
+  <button id="btn-webcam">Toggle Camera BG</button>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1646424915/hands.js" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils@0.3.1640029074/camera_utils.js" crossorigin="anonymous"></script>
+
+<script>
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+const videoBg = document.getElementById('webcam-bg');
+const btnWebcam = document.getElementById('btn-webcam');
+const hint = document.getElementById('hint');
+const dotCam = document.getElementById('dot-cam');
+const dotHands = document.getElementById('dot-hands');
+const chargeRing = document.getElementById('charge-ring');
+const chargeArc = document.getElementById('charge-arc');
+const fingerCountEl = document.getElementById('finger-count');
+
+let W = window.innerWidth, H = window.innerHeight;
+canvas.width = W; canvas.height = H;
+
+window.addEventListener('resize', () => {
+  W = window.innerWidth; H = window.innerHeight;
+  canvas.width = W; canvas.height = H;
+});
+
+const NUM_PARTICLES = 3000;
+const SPHERE_RADIUS_BASE = Math.min(W, H) * 0.22;
+
+let sphereRadius = SPHERE_RADIUS_BASE;
+let targetRadius = SPHERE_RADIUS_BASE;
+let sphereX = W / 2, sphereY = H / 2;
+let targetSphereX = W / 2, targetSphereY = H / 2;
+let rotX = 0, rotY = 0;
+let targetRotX = 0, targetRotY = 0;
+
+let fingerCount = 0;
+let handCount = 0;
+
+const COLORS_BY_FINGER = [
+  [180, 160, 255],
+  [100, 180, 255],
+  [80, 255, 180],
+  [255, 220, 80],
+  [255, 120, 80],
+  [255, 80, 160],
+  [160, 80, 255],
+  [80, 220, 255],
+  [200, 255, 120],
+  [255, 160, 80],
+  [80, 160, 255],
+];
+
+function getColor(fingers) {
+  return COLORS_BY_FINGER[Math.min(fingers, COLORS_BY_FINGER.length - 1)];
+}
+
+let currentColor = [...getColor(0)];
+let targetColor = [...getColor(0)];
+
+const particles = [];
+
+class Particle {
+  constructor(i) {
+    this.id = i;
+    const phi = Math.acos(1 - 2 * (i + 0.5) / NUM_PARTICLES);
+    const theta = Math.PI * (1 + Math.sqrt(5)) * i;
+    this.bx = Math.sin(phi) * Math.cos(theta);
+    this.by = Math.cos(phi);
+    this.bz = Math.sin(phi) * Math.sin(theta);
+    this.x = W / 2 + this.bx * sphereRadius;
+    this.y = H / 2 + this.by * sphereRadius;
+    this.z = this.bz;
+    this.vx = 0; this.vy = 0; this.vz = 0;
+    this.exploded = false;
+    this.size = 1.5 + Math.random() * 1.0;
+    this.phase = Math.random() * Math.PI * 2;
+  }
+
+  getTarget(sR, sX, sY, rX, rY) {
+    const cosX = Math.cos(rX), sinX = Math.sin(rX);
+    const cosY = Math.cos(rY), sinY = Math.sin(rY);
+    let x = this.bx, y = this.by, z = this.bz;
+    let y1 = y * cosX - z * sinX, z1 = y * sinX + z * cosX;
+    let x2 = x * cosY + z1 * sinY, z2 = -x * sinY + z1 * cosY;
+    return {
+      tx: sX + x2 * sR,
+      ty: sY + y1 * sR,
+      tz: z2
+    };
+  }
+}
+
+for (let i = 0; i < NUM_PARTICLES; i++) {
+  particles.push(new Particle(i));
+}
+
+let exploding = false;
+let reforming = false;
+let explodeTimer = 0;
+
+function explode() {
+  if (exploding) return;
+  exploding = true;
+  reforming = false;
+  explodeTimer = 0;
+  particles.forEach(p => {
+    const angle = Math.random() * Math.PI * 2;
+    const elev = (Math.random() - 0.5) * Math.PI;
+    const speed = 8 + Math.random() * 18;
+    p.vx = Math.cos(elev) * Math.cos(angle) * speed;
+    p.vy = Math.cos(elev) * Math.sin(angle) * speed - 2;
+    p.vz = Math.sin(elev) * speed * 0.3;
+    p.exploded = true;
+  });
+  setTimeout(() => {
+    exploding = false;
+    reforming = true;
+  }, 1400);
+}
+
+let chargeValue = 0;
+let pinching = false;
+let pinchStart = 0;
+const CHARGE_TIME = 1200;
+
+function dist2D(a, b) {
+  return Math.sqrt((a.x - b.x) ** 2 + (a.y - b.y) ** 2);
+}
+
+function countFingers(hand) {
+  const tips = [4, 8, 12, 16, 20];
+  const mcp  = [2, 5, 9, 13, 17];
+  let count = 0;
+  const wrist = hand[0];
+  for (let i = 0; i < 5; i++) {
+    const tip = hand[tips[i]];
+    const base = hand[mcp[i]];
+    if (i === 0) {
+      const d_tip_wrist = Math.sqrt((tip.x - wrist.x) ** 2 + (tip.y - wrist.y) ** 2);
+      const d_base_wrist = Math.sqrt((base.x - wrist.x) ** 2 + (base.y - wrist.y) ** 2);
+      if (d_tip_wrist > d_base_wrist * 1.1) count++;
+    } else {
+      if (tip.y < base.y - 0.02) count++;
+    }
+  }
+  return count;
+}
+
+let prevTwoHandDist = null;
+let handResults = null;
+
+function onResults(results) {
+  handResults = results;
+
+  if (results.multiHandLandmarks && results.multiHandLandmarks.length > 0) {
+    dotHands.classList.add('active');
+    handCount = results.multiHandLandmarks.length;
+
+    const hand0 = results.multiHandLandmarks[0];
+    const thumb0 = hand0[4];
+    const index0 = hand0[8];
+    const wrist0 = hand0[0];
+    const mid0 = hand0[9];
+
+    const fc = countFingers(hand0);
+    fingerCount = fc;
+    targetColor = getColor(fc);
+    fingerCountEl.textContent = fc;
+    fingerCountEl.classList.add('active');
+
+    const cx = (1 - wrist0.x) * W;
+    const cy = wrist0.y * H;
+    targetSphereX += (cx - targetSphereX) * 0.4;
+    targetSphereY += (cy - targetSphereY) * 0.4;
+
+    const dx = (1 - mid0.x) - (1 - wrist0.x);
+    const dy = mid0.y - wrist0.y;
+    targetRotY += dx * 3.5;
+    targetRotX -= dy * 3.5;
+
+    const pinchDist = dist2D(
+      { x: (1 - thumb0.x) * W, y: thumb0.y * H },
+      { x: (1 - index0.x) * W, y: index0.y * H }
+    );
+    const pinchThreshold = W * 0.045;
+
+    if (pinchDist < pinchThreshold) {
+      if (!pinching) { pinching = true; pinchStart = Date.now(); }
+      const elapsed = Date.now() - pinchStart;
+      chargeValue = Math.min(elapsed / CHARGE_TIME, 1);
+      chargeRing.classList.add('visible');
+      const circum = 2 * Math.PI * 24;
+      chargeArc.setAttribute('stroke-dashoffset', circum * (1 - chargeValue));
+      const r = Math.round(100 + 80 * chargeValue);
+      const g = Math.round(158 * (1 - chargeValue));
+      chargeArc.setAttribute('stroke', `rgb(${r}, ${g}, 255)`);
+    } else {
+      if (pinching && chargeValue > 0.05) {
+        explode();
+      }
+      pinching = false;
+      chargeValue = 0;
+      chargeRing.classList.remove('visible');
+      chargeArc.setAttribute('stroke-dashoffset', 150.8);
+    }
+
+    if (handCount >= 2) {
+      const hand1 = results.multiHandLandmarks[1];
+      const wrist1 = hand1[0];
+      const cx1 = (1 - wrist0.x) * W;
+      const cy1 = wrist0.y * H;
+      const cx2 = (1 - wrist1.x) * W;
+      const cy2 = wrist1.y * H;
+      const twoHandDist = Math.sqrt((cx1 - cx2) ** 2 + (cy1 - cy2) ** 2);
+
+      if (prevTwoHandDist !== null) {
+        const delta = twoHandDist - prevTwoHandDist;
+        targetRadius = Math.max(60, Math.min(Math.min(W, H) * 0.46, targetRadius + delta * 0.6));
+      }
+      prevTwoHandDist = twoHandDist;
+
+      const fc1 = countFingers(hand1);
+      fingerCount = Math.max(fc, fc1);
+      targetColor = getColor(fingerCount);
+      fingerCountEl.textContent = fingerCount;
+    } else {
+      prevTwoHandDist = null;
+    }
+
+    hint.style.opacity = '0';
+  } else {
+    dotHands.classList.remove('active');
+    dotHands.classList.remove('warn');
+    handCount = 0;
+    prevTwoHandDist = null;
+    pinching = false;
+    chargeValue = 0;
+    chargeRing.classList.remove('visible');
+    fingerCountEl.classList.remove('active');
+    hint.style.opacity = '0.6';
+    hint.textContent = 'Show your hand to the camera';
+  }
+}
+
+let cameraRunning = false;
+let videoStream = null;
+let mpCamera = null;
+let hiddenVideo = null;
+
+async function startCamera() {
+  try {
+    hiddenVideo = document.createElement('video');
+    hiddenVideo.autoplay = true;
+    hiddenVideo.muted = true;
+    hiddenVideo.playsInline = true;
+    hiddenVideo.style.display = 'none';
+    document.body.appendChild(hiddenVideo);
+
+    const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: 640, height: 480 } });
+    videoStream = stream;
+    hiddenVideo.srcObject = stream;
+    videoBg.srcObject = stream;
+
+    dotCam.classList.add('active');
+    hint.textContent = 'Show your hand to the camera';
+    hint.style.opacity = '0.5';
+
+    const hands = new Hands({
+      locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1646424915/${file}`
+    });
+
+    hands.setOptions({
+      maxNumHands: 2,
+      modelComplexity: 1,
+      minDetectionConfidence: 0.7,
+      minTrackingConfidence: 0.6
+    });
+
+    hands.onResults(onResults);
+
+    mpCamera = new Camera(hiddenVideo, {
+      onFrame: async () => { await hands.send({ image: hiddenVideo }); },
+      width: 640,
+      height: 480
+    });
+
+    mpCamera.start();
+    cameraRunning = true;
+  } catch (e) {
+    dotCam.classList.add('warn');
+    hint.textContent = 'Camera access denied — allow it and reload';
+    hint.style.opacity = '0.7';
+    console.error(e);
+  }
+}
+
+btnWebcam.addEventListener('click', () => {
+  if (videoBg.classList.contains('visible')) {
+    videoBg.classList.remove('visible');
+    btnWebcam.classList.remove('on');
+    btnWebcam.textContent = 'Toggle Camera BG';
+  } else {
+    videoBg.classList.add('visible');
+    btnWebcam.classList.add('on');
+    btnWebcam.textContent = 'Hide Camera BG';
+  }
+});
+
+let t = 0;
+
+function lerp(a, b, f) { return a + (b - a) * f; }
+function lerpColor(a, b, f) { return a.map((v, i) => lerp(v, b[i], f)); }
+
+function render() {
+  requestAnimationFrame(render);
+  t += 0.012;
+
+  sphereX = lerp(sphereX, targetSphereX, 0.06);
+  sphereY = lerp(sphereY, targetSphereY, 0.06);
+  sphereRadius = lerp(sphereRadius, targetRadius, 0.07);
+  rotX = lerp(rotX, targetRotX, 0.08);
+  rotY = lerp(rotY, targetRotY, 0.08);
+  targetRotX *= 0.96;
+  targetRotY *= 0.96;
+
+  currentColor = lerpColor(currentColor, targetColor, 0.04);
+
+  ctx.clearRect(0, 0, W, H);
+
+  const sorted = [];
+
+  for (let i = 0; i < NUM_PARTICLES; i++) {
+    const p = particles[i];
+
+    if (exploding && p.exploded) {
+      p.x += p.vx;
+      p.y += p.vy;
+      p.vy += 0.12;
+      p.vx *= 0.985;
+      p.vy *= 0.985;
+      p.vz *= 0.985;
+      sorted.push({ x: p.x, y: p.y, z: p.z, size: p.size, alpha: 0.85 });
+      continue;
+    }
+
+    if (reforming) {
+      const { tx, ty, tz } = p.getTarget(sphereRadius, sphereX, sphereY, rotX, rotY);
+      p.x = lerp(p.x, tx, 0.045);
+      p.y = lerp(p.y, ty, 0.045);
+      p.z = lerp(p.z, tz, 0.045);
+      if (Math.abs(p.x - tx) < 1 && Math.abs(p.y - ty) < 1) {
+        p.exploded = false;
+      }
+      sorted.push({ x: p.x, y: p.y, z: p.z, size: p.size, alpha: 0.85 });
+      continue;
+    }
+
+    const { tx, ty, tz } = p.getTarget(
+      sphereRadius + Math.sin(t * 0.8 + p.phase) * 3,
+      sphereX, sphereY, rotX, rotY
+    );
+    p.x = lerp(p.x, tx, 0.12);
+    p.y = lerp(p.y, ty, 0.12);
+    p.z = lerp(p.z, tz, 0.12);
+
+    sorted.push({ x: p.x, y: p.y, z: p.z, size: p.size, alpha: 0.85 });
+  }
+
+  sorted.sort((a, b) => a.z - b.z);
+
+  const [r, g, b] = currentColor;
+
+  for (const p of sorted) {
+    const depthFactor = (p.z + 1) / 2;
+    const alpha = (0.25 + 0.75 * depthFactor) * p.alpha;
+    const size = p.size * (0.55 + 0.55 * depthFactor);
+
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, size, 0, Math.PI * 2);
+    ctx.fillStyle = `rgba(${Math.round(r * depthFactor + 20)}, ${Math.round(g * depthFactor + 20)}, ${Math.round(b)}, ${alpha.toFixed(2)})`;
+    ctx.fill();
+  }
+
+  if (reforming) {
+    let allBack = true;
+    for (const p of particles) {
+      if (p.exploded) { allBack = false; break; }
+    }
+    if (allBack) reforming = false;
+  }
+}
+
+render();
+startCamera();
+</script>
+</body>
+</html>
